@@ -91,18 +91,19 @@ def interpolate(name: str, endpoint: str, args: dict, video_url: str, out: Path)
             "url": url, "file": out.name, "probe": meta}
 
 
-def label_png(text: str, path: Path) -> None:
+def label_png(text: str, path: Path, size: int = 36) -> None:
     font = None
     for f in ("/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/SFNS.ttf"):
         try:
-            font = ImageFont.truetype(f, 36)
+            font = ImageFont.truetype(f, size)
             break
         except OSError:
             pass
     font = font or ImageFont.load_default()
     x0, y0, x1, y1 = ImageDraw.Draw(Image.new("RGBA", (1, 1))).textbbox((0, 0), text, font=font)
-    img = Image.new("RGBA", (x1 - x0 + 24, y1 - y0 + 20), (0, 0, 0, 150))
-    ImageDraw.Draw(img).text((12 - x0, 10 - y0), text, font=font, fill="white")
+    pad = size // 3
+    img = Image.new("RGBA", (x1 - x0 + 2 * pad, y1 - y0 + 2 * pad), (0, 0, 0, 150))
+    ImageDraw.Draw(img).text((pad - x0, pad - y0), text, font=font, fill="white")
     img.save(path)
 
 

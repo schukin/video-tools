@@ -11,7 +11,7 @@ Usage:
 Each model is asked for the scale factor that reaches the target height, then the result is
 resized to exactly --size (Lanczos) with the source audio re-attached.
 
-Writes to <input dir>/upscale_<input stem>/:
+Writes to <input dir>/upscale_<input stem>_<W>x<H>/:
     lanczos.mp4, topaz_proteus.mp4, seedvr2.mp4   final, exactly --size
     raw/<name>.mp4                                 untouched model output
     grid.mp4                                       side-by-side at real speed
@@ -42,7 +42,8 @@ def variants(factor: float) -> dict[str, tuple[str, dict]]:
         ),
         "seedvr2": (
             "fal-ai/seedvr/upscale/video",
-            {"upscale_mode": "factor", "upscale_factor": round(factor, 4), "output_quality": "maximum"},
+            # fal caps SeedVR2 at 2.9x; finalize() resizes the last bit to the exact target.
+            {"upscale_mode": "factor", "upscale_factor": min(round(factor, 4), 2.9), "output_quality": "maximum"},
         ),
     }
 
@@ -90,7 +91,7 @@ def zoom_stills(tiles: list[tuple[str, Path]], outdir: Path, w: int, h: int) -> 
         n = len(tiles)
         for i, (label, path) in enumerate(tiles):
             png = outdir / f".zlabel_{i}.png"
-            label_png(label, png)
+            label_png(label, png, size=max(36, w // 20))
             inputs += ["-ss", str(t), "-i", str(path)]
             filters.append(f"[{i}:v:0]crop={cw}:{ch}:{cx}:{cy},scale=iw*2:ih*2:flags=neighbor[c{i}];"
                            f"[c{i}][{n + i}:v]overlay=12:12[v{i}]")
@@ -126,7 +127,7 @@ def main() -> None:
     factor = max(w / sw, h / sh)
     print(f"source {sw}x{sh} @ {fps}fps -> {w}x{h} (factor {factor:.4f})", flush=True)
 
-    outdir = a.clip.parent / f"upscale_{a.clip.stem}"
+    outdir = a.clip.parent / f"upscale_{a.clip.stem}_{w}x{h}"
     (outdir / "raw").mkdir(parents=True, exist_ok=True)
 
     finalize(a.clip, a.clip, w, h, fps, outdir / "lanczos.mp4")
