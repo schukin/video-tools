@@ -6,6 +6,7 @@ Small Python scripts for comparing AI video processing models (frame interpolati
 
 - `interp_compare.py` — 30→60 fps interpolation: RIFE vs Topaz (Apollo, Chronos). Builds labeled 2x2 comparison grids.
 - `upscale_compare.py` — upscaling: Topaz Proteus vs SeedVR2 vs plain Lanczos. Reuses helpers (`build_grid`, `label_png`, `probe`, `run`) from `interp_compare.py`.
+- `reframe_compare.py` — landscape→portrait outpainting: Luma Ray 3.2 vs MiniMax H3 Max vs LTX-2.3 Reframe, plus a non-AI blurred-fill baseline. `--dry-run` prints requests and estimated cost without calling fal.
 - `inputs/` — source photos/videos. **Local only, git-ignored.**
 - `outputs/` — generated renders and `results.json` files. **Local only, git-ignored.**
 - `.env` — holds `FAL_KEY` (or `FAL_API_KEY`). **Never commit, print, or log it.**
