@@ -5,7 +5,7 @@
 """Compare 30->60 fps frame interpolation on fal: RIFE vs Topaz (Apollo, Chronos).
 
 Usage:
-    uv run interp_compare.py inputs/IMG_3027.mov [--fps 60] [--only rife,topaz_apollo] [--force]
+    uv run interp_compare.py inputs/<clip>.mov [--fps 60] [--only rife,topaz_apollo] [--force]
 
 Existing variant outputs are reused (no API cost) unless --force is given.
 

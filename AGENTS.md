@@ -1,0 +1,40 @@
+# AGENTS.md
+
+Small Python scripts for comparing AI video processing models (frame interpolation, upscaling) hosted on fal.ai.
+
+## Layout
+
+- `interp_compare.py` — 30→60 fps interpolation: RIFE vs Topaz (Apollo, Chronos). Builds labeled 2x2 comparison grids.
+- `upscale_compare.py` — upscaling: Topaz Proteus vs SeedVR2 vs plain Lanczos. Reuses helpers (`build_grid`, `label_png`, `probe`, `run`) from `interp_compare.py`.
+- `inputs/` — source photos/videos. **Local only, git-ignored.**
+- `outputs/` — generated renders and `results.json` files. **Local only, git-ignored.**
+- `.env` — holds `FAL_KEY` (or `FAL_API_KEY`). **Never commit, print, or log it.**
+
+## Running
+
+Scripts use PEP 723 inline dependencies, so run them with `uv`:
+
+```bash
+uv run interp_compare.py inputs/<clip>.mov --fps 60
+```
+
+```bash
+uv run upscale_compare.py outputs/<clip>/<variant>.mp4 --size 1080x1920
+```
+
+Requires `ffmpeg`/`ffprobe` on PATH. Existing variant outputs are reused (no API cost) unless `--force` is passed — prefer reusing outputs, since every model call costs money.
+
+## Privacy — this repo is public
+
+The GitHub repo is public. The media in `inputs/` and `outputs/` are Dave's private photos and videos.
+
+- Never commit anything from `inputs/` or `outputs/`, and never `git add -f` them.
+- Don't put details about the private media into committed files, commit messages, or PR text: no real filenames, clip names, descriptions of who/what/where is in a clip, timestamps, locations, metadata, screenshots, or excerpts of `results.json`. Use generic placeholders like `inputs/<clip>.mov` in docs and examples.
+- Keep hardcoded paths out of code; take them as arguments.
+- Before every commit, check `git status` and `git diff --cached` to confirm only code/docs are staged.
+
+## Git workflow
+
+- Commit and push after each turn of completed work (`git push` to `origin`).
+- Imperative commit messages, e.g. `Add upscale comparison script`.
+- `.gitignore` covers `.env`, `.DS_Store`, `inputs/`, `outputs/` — keep it that way.

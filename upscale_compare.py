@@ -5,7 +5,7 @@
 """Compare video upscalers on fal (Topaz Proteus vs SeedVR2) against a plain Lanczos resize.
 
 Usage:
-    uv run upscale_compare.py outputs/IMG_3027/apollo_story_crop.mp4 [--size 1080x1920]
+    uv run upscale_compare.py outputs/<clip>/<variant>.mp4 [--size 1080x1920]
         [--only topaz_proteus,seedvr2] [--force]
 
 Each model is asked for the scale factor that reaches the target height, then the result is
