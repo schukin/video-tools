@@ -106,8 +106,8 @@ def label_png(text: str, path: Path) -> None:
     img.save(path)
 
 
-def build_grid(tiles: list[tuple[str, Path]], fps: int, out: Path, slow: float = 1.0) -> None:
-    """2x2 grid (or 1xN) with labels, everything resampled to `fps` and 960px wide."""
+def build_grid(tiles: list[tuple[str, Path]], fps: int, out: Path, slow: float = 1.0, tile_w: int = 960) -> None:
+    """2x2 grid (or 1xN) with labels, everything resampled to `fps` and `tile_w` px wide."""
     n = len(tiles)
     inputs, filters = [], []
     for i, (label, path) in enumerate(tiles):
@@ -115,7 +115,7 @@ def build_grid(tiles: list[tuple[str, Path]], fps: int, out: Path, slow: float =
         label_png(label, png)
         inputs += ["-i", str(path)]
         filters.append(
-            f"[{i}:v:0]fps={fps},scale=960:-2,setpts={slow}*(PTS-STARTPTS)[b{i}];"
+            f"[{i}:v:0]fps={fps},scale={tile_w}:-2,setpts={slow}*(PTS-STARTPTS)[b{i}];"
             f"[b{i}][{n + i}:v]overlay=16:16[v{i}]"
         )
     for i in range(n):
