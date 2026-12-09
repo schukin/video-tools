@@ -62,6 +62,11 @@ def variants(aspect: str, res: int, prompt: str | None) -> dict[str, tuple[str, 
         if aspect not in aspects:
             continue
         args = {"aspect_ratio": aspect, "resolution": res_map[res]}
+        aw, ah = map(int, aspect.split(":"))
+        if name == "luma_ray32" and ah > aw and res == 1080:
+            # Luma: "1080p resolution is not yet available for vertical reframe"; finalize() upscales.
+            args["resolution"] = "720p"
+            price = {1080: price[720]}
         if needs_prompt or prompt:
             args["prompt"] = prompt or DEFAULT_PROMPT
         out[name] = (endpoint, args, price[res])
@@ -203,6 +208,9 @@ def main() -> None:
                     results[name] = {"error": str(e)}
 
     for name in all_variants:
+        # Variants left out by --only still appear in the grid if they ran before.
+        if name not in results and "raw_probe" in prev.get(name, {}) and (outdir / "raw" / f"{name}.mp4").exists():
+            results[name] = prev[name]
         if "raw_probe" in results.get(name, {}):
             finalize(outdir / "raw" / f"{name}.mp4", source, w, h, duration, outdir / f"{name}.mp4")
             results[name]["file"] = f"{name}.mp4"
