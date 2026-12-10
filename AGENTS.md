@@ -7,12 +7,13 @@ Small Python scripts for comparing AI video processing models (frame interpolati
 - `interp_compare.py` — 30→60 fps interpolation: RIFE vs Topaz (Apollo, Chronos). Builds labeled 2x2 comparison grids.
 - `upscale_compare.py` — upscaling: Topaz Proteus vs SeedVR2 vs plain Lanczos. Reuses helpers (`build_grid`, `label_png`, `probe`, `run`) from `interp_compare.py`.
 - `reframe_compare.py` — landscape→portrait outpainting: Luma Ray 3.2 vs MiniMax H3 Max vs LTX-2.3 Reframe, plus a non-AI blurred-fill baseline. `--dry-run` prints requests and estimated cost without calling fal.
+- `seedance_transition.py` — generates a transition between two clips with Seedance 2.5 on OpenRouter (`OPENROUTER_API_KEY`). The clips go in as reference videos `@video1` and `@video2`, and the prompt comes from `--prompt-file`; keep prompt files in `outputs/`, since they describe private media. OpenRouter only takes public https URLs, so the clips are uploaded to fal storage first.
 - `video_info_comment.py` — writes each video's resolution and frame rate (e.g. `1920×1080 · 29.97 fps`) into its Finder comment, so Finder's Comments column and Get Info show it. `--install-agent inputs outputs` installs a launchd agent (`~/Library/LaunchAgents/local.video-tools.video-info-comment.plist`, log in `~/Library/Logs/video-info-comment.log`) that keeps those folders tagged automatically, checking once a minute; it runs this repo's copy of the script directly, so re-run `--install-agent` if the repo moves, and `--uninstall-agent` removes it. Stdlib-only and Python 3.9 compatible, because the agent and the Quick Action use macOS's `/usr/bin/python3`.
 - `export_frame.swift` — exports a video's first or last frame as a PNG next to the video (`<name> first frame.png`). Uses AVFoundation so rotation, HDR tone mapping and color profiles match QuickTime; requests exact frame times (any tolerance snaps to keyframes and returns the wrong frame).
 - `quick_actions.py` — installs the Finder Quick Actions (right-click a video > Quick Actions): Add Video Info, Export First Frame, Export Last Frame. Each workflow in `~/Library/Services` runs a copy bundled inside it, so re-run `uv run quick_actions.py` after editing `video_info_comment.py` or `export_frame.swift`. `--uninstall` removes them.
 - `inputs/` — source photos/videos. **Local only, git-ignored.**
 - `outputs/` — generated renders and `results.json` files. **Local only, git-ignored.**
-- `.env` — holds `FAL_KEY` (or `FAL_API_KEY`). **Never commit, print, or log it.**
+- `.env` — holds `FAL_KEY` (or `FAL_API_KEY`) and `OPENROUTER_API_KEY`. **Never commit, print, or log it.**
 
 ## Running
 
