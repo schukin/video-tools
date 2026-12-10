@@ -12,10 +12,17 @@ also appears in Get Info and is searchable with Spotlight.
 
     uv run video_info_comment.py <video-or-folder> [...]
     uv run video_info_comment.py --install-quick-action
+    uv run video_info_comment.py --install-agent <folder> [...]
+    uv run video_info_comment.py --uninstall-agent
 
 Re-running replaces the earlier info instead of stacking it; any other
 comment text is kept. The Quick Action adds "Add Video Info" to Finder's
 right-click > Quick Actions menu for videos.
+
+--install-agent keeps the given folders (and their subfolders) tagged
+automatically: a launchd agent runs this script when a folder changes and
+once a minute, with --only-changed so files already done are skipped.
+There is one agent; installing again replaces its folder list.
 
 Stdlib only and Python 3.9 compatible, because the Quick Action runs it with
 macOS's built-in /usr/bin/python3. Needs ffprobe (Homebrew is fine).
@@ -31,6 +38,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -42,6 +50,17 @@ EXTRA_PATHS = ["/opt/homebrew/bin", "/usr/local/bin"]
 
 QUICK_ACTION_NAME = "Add Video Info"
 SERVICES_DIR = Path.home() / "Library" / "Services"
+
+AGENT_LABEL = "local.video-tools.video-info-comment"
+AGENT_PLIST = Path.home() / "Library" / "LaunchAgents" / f"{AGENT_LABEL}.plist"
+AGENT_LOG = Path.home() / "Library" / "Logs" / "video-info-comment.log"
+AGENT_INTERVAL = 60  # seconds between sweeps; catches new files in subfolders
+# --only-changed remembers each file's (mtime, size) here and skips files that
+# match, so the agent's sweeps cost almost nothing once everything is tagged.
+STATE_FILE = Path.home() / "Library" / "Caches" / "video-tools" / "video_info_comment.json"
+# Leave files alone until they've stopped changing, so renders still being
+# written aren't probed half-finished.
+SETTLE_SECONDS = 30
 
 GET_COMMENT = """on run argv
 tell application "Finder" to return comment of (POSIX file (item 1 of argv) as alias)
@@ -56,6 +75,10 @@ end run"""
 
 class VideoInfoError(Exception):
     pass
+
+
+class FinderError(VideoInfoError):
+    """Couldn't talk to Finder (e.g. no permission). Worth retrying later."""
 
 
 def find_tool(name: str) -> str:
@@ -131,10 +154,10 @@ def osascript(script: str, *args: str) -> str:
     if result.returncode != 0:
         err = result.stderr.strip()
         if "-1743" in err or "Not authorized" in err:
-            raise VideoInfoError(
+            raise FinderError(
                 "not allowed to control Finder — enable it in System Settings > "
                 "Privacy & Security > Automation")
-        raise VideoInfoError(err or "osascript failed")
+        raise FinderError(err or "osascript failed")
     return result.stdout.rstrip("\n")
 
 
@@ -159,25 +182,96 @@ def collect(paths: list[Path], recursive: bool) -> list[Path]:
     return videos
 
 
-def tag(videos: list[Path], dry_run: bool) -> tuple[list[str], list[str]]:
-    """Return (info written per successful video, error messages)."""
+def load_state() -> dict[str, list[int]]:
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state: dict[str, list[int]]) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=0, sort_keys=True))
+    tmp.replace(STATE_FILE)
+
+
+def tag(videos: list[Path], dry_run: bool, only_changed: bool = False) -> tuple[list[str], list[str]]:
+    """Return (info written per successful video, error messages).
+
+    With only_changed, skip videos whose (mtime, size) match the last run and
+    videos modified in the last SETTLE_SECONDS; results are remembered in
+    STATE_FILE. Probe failures are remembered too (so a broken file isn't
+    retried every sweep), but Finder failures aren't, so they get retried.
+    """
     ffprobe = find_tool("ffprobe")
+    state = load_state() if only_changed else {}
     done: list[str] = []
     errors: list[str] = []
     for video in videos:
+        key = str(video.resolve())
         try:
             if not video.is_file():
                 raise VideoInfoError("not a file")
+            st = video.stat()
+            signature = [st.st_mtime_ns, st.st_size]
+            if only_changed:
+                if state.get(key) == signature or time.time() - st.st_mtime < SETTLE_SECONDS:
+                    continue
             info = probe(video, ffprobe)
             if not dry_run:
-                path = str(video.resolve())
-                osascript(SET_COMMENT, path, merge_comment(osascript(GET_COMMENT, path), info))
-            print(f"{video.name}: {info}")
+                osascript(SET_COMMENT, key, merge_comment(osascript(GET_COMMENT, key), info))
+            print(f"{video}: {info}" if only_changed else f"{video.name}: {info}", flush=True)
             done.append(info)
-        except VideoInfoError as e:
-            print(f"{video.name}: error: {e}", file=sys.stderr)
+        except FinderError as e:
+            print(f"{video.name}: error: {e}", file=sys.stderr, flush=True)
             errors.append(f"{video.name}: {e}")
+            continue
+        except VideoInfoError as e:
+            print(f"{video.name}: error: {e}", file=sys.stderr, flush=True)
+            errors.append(f"{video.name}: {e}")
+        if only_changed and not dry_run and video.is_file():
+            state[key] = signature
+
+    if only_changed and not dry_run:
+        save_state({k: v for k, v in state.items() if os.path.exists(k)})
     return done, errors
+
+
+def install_agent(folders: list[Path]) -> None:
+    """Install (or replace) the launchd agent that keeps folders tagged."""
+    dirs = [str(f.resolve()) for f in folders]
+    for d in dirs:
+        if not os.path.isdir(d):
+            raise VideoInfoError(f"not a folder: {d}")
+    agent = {
+        "Label": AGENT_LABEL,
+        "ProgramArguments": ["/usr/bin/python3", str(Path(__file__).resolve()),
+                             "--only-changed", "--recursive", *dirs],
+        "WatchPaths": dirs,  # fires on top-level changes; subfolders wait for the sweep
+        "StartInterval": AGENT_INTERVAL,
+        "RunAtLoad": True,
+        "ProcessType": "Background",
+        "LowPriorityIO": True,
+        "Nice": 10,
+        "StandardOutPath": str(AGENT_LOG),
+        "StandardErrorPath": str(AGENT_LOG),
+    }
+    uninstall_agent(quiet=True)
+    AGENT_PLIST.parent.mkdir(parents=True, exist_ok=True)
+    AGENT_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with open(AGENT_PLIST, "wb") as f:
+        plistlib.dump(agent, f)
+    subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(AGENT_PLIST)], check=True)
+
+
+def uninstall_agent(quiet: bool = False) -> None:
+    subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{AGENT_LABEL}"],
+                   capture_output=True, check=False)
+    if AGENT_PLIST.exists():
+        AGENT_PLIST.unlink()
+    elif not quiet:
+        print("No agent installed.")
 
 
 def install_quick_action() -> Path:
@@ -301,20 +395,36 @@ def main() -> int:
     parser.add_argument("-r", "--recursive", action="store_true", help="include subfolders")
     parser.add_argument("-n", "--dry-run", action="store_true", help="print info without writing comments")
     parser.add_argument("--notify", action="store_true", help="show a notification when done (used by the Quick Action)")
+    parser.add_argument("--only-changed", action="store_true",
+                        help="skip videos unchanged since the last --only-changed run (used by the agent)")
     parser.add_argument("--install-quick-action", action="store_true",
                         help=f"install the '{QUICK_ACTION_NAME}' Finder Quick Action")
+    parser.add_argument("--install-agent", action="store_true",
+                        help="keep the given folders (recursively) tagged automatically in the background")
+    parser.add_argument("--uninstall-agent", action="store_true", help="stop and remove the background agent")
     args = parser.parse_args()
 
     if args.install_quick_action:
         print(f"Installed {install_quick_action()}")
         print("Right-click a video in Finder > Quick Actions > Add Video Info.")
         return 0
+    if args.uninstall_agent:
+        uninstall_agent()
+        return 0
     if not args.paths:
         parser.error("give at least one video or folder")
+    if args.install_agent:
+        try:
+            install_agent(args.paths)
+        except VideoInfoError as e:
+            parser.error(str(e))
+        print(f"Installed {AGENT_PLIST}")
+        print(f"Watching {', '.join(str(p.resolve()) for p in args.paths)} (log: {AGENT_LOG})")
+        return 0
 
     try:
         videos = collect(args.paths, args.recursive)
-        done, errors = tag(videos, args.dry_run)
+        done, errors = tag(videos, args.dry_run, args.only_changed)
     except VideoInfoError as e:
         done, errors = [], [str(e)]
         print(f"error: {e}", file=sys.stderr)
